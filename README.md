@@ -1,4 +1,4 @@
-# Bank robbery route optimisation
+# Bank route optimisation
 
 Choose banks and their visit order to maximise money within 24 hours, including
 escape to the helicopter at `(0, 0)`. Travel uses Euclidean distance at 30 km/h.
@@ -38,6 +38,3 @@ routes against the reference checker, and verifies parameter selection.
 - `analysis_data.py`: final-input loading and aggregation.
 - `validate_results.py`: final-input checks.
 - `report_analysis.py`: report tables, dataset checks, route map and upper bound.
-
-`submission_60607.zip` contains the report and the files needed to reproduce
-and verify the final analysis.

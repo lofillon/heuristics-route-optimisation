@@ -1,0 +1,47 @@
+{
+  "dataset_context": {
+    "mean_robbery_minutes": 45.01470017114816,
+    "mean_pairwise_travel_minutes": 10.422343438526477,
+    "mean_escape_minutes": 7.639335496466896,
+    "bank_count_using_average_times": 26.025612370322566,
+    "seconds_per_bank_for_5000_visits": 17.28,
+    "data_checks": {
+      "bank_records": 10000,
+      "required_fields_present": 5,
+      "missing_entries": 0,
+      "non_finite_numeric_entries": 0,
+      "duplicate_identifiers": 0,
+      "identifiers_not_matching_row_positions": 0,
+      "negative_rewards": 0,
+      "non_positive_robbery_times": 0
+    }
+  },
+  "fractional_bound_ignoring_travel": 17159104.048380762,
+  "best_method": "Improved greedy route + simulated annealing",
+  "best_seed": 0,
+  "best_banks": 242,
+  "best_money": 15090800.0,
+  "best_total_hours": 23.998567150156774,
+  "best_to_bound_ratio": 0.8794631676252386,
+  "best_robbery_hours": 19.984583835770568,
+  "best_travel_hours": 4.001564363335872,
+  "best_escape_hours": 0.012418951050334647,
+  "annealing_moves": {
+    "proposals": {
+      "insert": 8494,
+      "delete": 8574,
+      "replace": 8534
+    },
+    "feasible": {
+      "insert": 332,
+      "delete": 8574,
+      "replace": 1898
+    },
+    "accepted": {
+      "insert": 332,
+      "delete": 339,
+      "replace": 562
+    }
+  },
+  "annealing_accepted_losses": 618
+}

@@ -1,0 +1,19 @@
+\begin{table}[htbp]
+\centering\small
+\caption{Final comparison with three seeds and ten seconds of improvement per metaheuristic. Deterministic methods use one run. Mean bank counts are rounded to the nearest whole bank.}
+\label{tab:comparison}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}Xrrrrr@{}}
+\toprule
+Method & Runs & Mean money & Best money & Std. dev. & Mean banks visited \\
+\midrule
+Richest first & 1 & 2,911,300 & 2,911,300 & -- & 29 \\
+Money / robbery time & 1 & 6,428,300 & 6,428,300 & -- & 131 \\
+Travel-aware greedy & 1 & 14,222,100 & 14,222,100 & -- & 238 \\
+Greedy + 2-opt & 1 & 14,222,100 & 14,222,100 & -- & 238 \\
+Greedy + local search & 1 & 14,640,100 & 14,640,100 & -- & 245 \\
+VNS & 3 & 14,742,600 & 14,872,400 & 92,629 & 254 \\
+Annealing & 3 & 15,066,633 & 15,090,800 & 19,211 & 244 \\
+\bottomrule
+\end{tabularx}
+\end{table}

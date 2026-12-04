@@ -1,0 +1,19 @@
+\begin{table}[htbp]
+\centering\small
+\caption{Mean route-time composition and algorithm runtime. Runtime includes construction and improvement.}
+\label{tab:times}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}Xrrrrr@{}}
+\toprule
+Method & Robbery (h) & Travel (h) & Escape (h) & Total (h) & Runtime (s) \\
+\midrule
+Richest first & 19.784 & 4.179 & 0.020 & 23.984 & 0.009 \\
+Money / robbery time & 3.109 & 20.879 & 0.010 & 23.997 & 0.009 \\
+Travel-aware greedy & 16.893 & 7.026 & 0.074 & 23.992 & 0.251 \\
+Greedy + 2-opt & 16.893 & 4.037 & 0.020 & 20.950 & 0.971 \\
+Greedy + local search & 19.923 & 4.055 & 0.020 & 23.998 & 1.610 \\
+VNS & 19.897 & 4.092 & 0.011 & 23.999 & 11.611 \\
+Annealing & 19.969 & 4.006 & 0.012 & 23.988 & 11.611 \\
+\bottomrule
+\end{tabularx}
+\end{table}

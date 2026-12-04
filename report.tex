@@ -1,0 +1,590 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{url}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={Bank Robbery Route Optimisation},
+            pdfauthor={Louis Fillon and Aleyeldin Hassan}}
+\setlist{nosep,leftmargin=*}
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.8}
+
+\title{Bank Robbery Route Optimisation\\\large 60607 Algorithms Project}
+\author{Louis Fillon (11253508) \and Aleyeldin Hassan (11366846)}
+\date{November 29, 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We study a routing problem in which a robber selects banks and their visit
+order, subject to a 24-hour limit that includes the final escape. The dataset
+contains 10,000 banks with different locations, amounts of money and robbery
+times. We compare three greedy rules, two local-search extensions, Variable
+Neighbourhood Search (VNS) and simulated annealing with guided proposals.
+Both metaheuristics start from the same locally improved route and receive
+ten seconds of improvement time for each of three seeds. Travel-aware greedy
+collects 14,222,100. Adding 2-opt and insertion gives 14,640,100. VNS averages
+14,742,600, while annealing averages 15,066,633. Annealing finds the best
+observed route, which visits 242 banks and collects 15,090,800 in 23.998567
+hours. All eleven comparison routes pass the supplied checker. A fractional-
+knapsack relaxation gives an upper bound of approximately 17,159,104, placing
+the best observed reward at 87.9\% of this bound. The small seed sample limits
+conclusions about performance on other runs and datasets.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:introduction}
+
+The bank robbery problem asks us to choose which banks to visit and in what
+order, then reach a helicopter before the available time runs out. Visiting
+more banks does not necessarily give a better result because a bank may contain
+little money, take a long time to rob, or require a substantial detour. The
+assignment therefore combines a selection decision with a routing decision.
+
+This problem can be solved in a plethora of different ways, and as such we
+chose to compare seven algorithms on the same objective and feasibility rule.
+Evaluating a given route is straightforward, but finding the best route
+requires deciding both which banks to rob and in what order. Even without
+travel time, we must choose the combination of banks that yields the most
+money within 24 hours. This is a knapsack problem, where each bank's
+robbery duration is its weight and its money is its value. Accounting for
+travel makes the visit order matter as well. We therefore use heuristics to
+find good feasible routes within a limited computation time.
+
+We first compare the greedy rules to measure the effect of including travel.
+We then examine whether reordering and insertion improve the result without
+replacing selected banks. Finally, we compare VNS and annealing from the same
+starting route under the same evaluation budget.
+
+\newpage
+\section{Problem definition and data}
+\label{sec:problem}
+
+\subsection{Objective and constraints}
+
+Let $N=\{0,\ldots,n-1\}$ be the bank set, with $n=10{,}000$. Bank $j$ has
+coordinates $(x_j,y_j)$, money $p_j$ and robbery duration $t_j$. The helicopter
+is at $h=(0,0)$. Travel time between two locations is
+\begin{equation}
+ c(a,b)=\frac{\sqrt{(x_b-x_a)^2+(y_b-y_a)^2}}{30},
+ \label{eq:travel}
+\end{equation}
+using the supplied speed of 30 km/h. Robbery and travel times are expressed in
+hours. Money is reported in the dataset's units.
+
+A route $R=(r_1,\ldots,r_m)$ is an ordered list of $m$ distinct banks from
+$N$, where $r_i$ is the bank visited at position $i$. We choose both the
+number of banks and their visit order to solve
+\begin{equation}
+ \begin{aligned}
+ \max_{R=(r_1,\ldots,r_m)}\quad &\sum_{i=1}^{m}p_{r_i}\\
+ \text{subject to}\quad
+ &\sum_{i=1}^{m}t_{r_i}
+ +\sum_{i=1}^{m-1}c(r_i,r_{i+1})+c(r_m,h)\leq24.
+ \end{aligned}
+ \label{eq:problem}
+\end{equation}
+The objective is the total money collected, denoted by $P(R)$. The constraint
+adds the time to rob the selected banks, travel between consecutive banks and
+escape from the last bank to the helicopter. We denote this total by
+$\tau(R)$. The empty route is assigned zero time and reward internally.
+
+The last bank must still be followed by a trip to the helicopter. Our
+algorithms compare routes by money first, then by total time when their rewards are equal. This
+tie-breaking rule favours routes with more remaining time without changing
+the assignment's main objective.
+
+\subsection{Dataset}
+
+The supplied dataset is synthetic rather than a record of real banks. It
+contains one row per bank, with identifiers equal to row positions from 0 to
+9,999. Table~\ref{tab:data} summarises the money and robbery-time fields,
+the travel and escape estimates, and the checks on the supplied data. Robbery
+times are converted to minutes for readability.
+
+\input{results/report/dataset_table.tex}
+
+The mean amount of money is more than three times the median, so a relatively
+small number of high-value banks can have a large effect on the score. Robbery
+times also vary widely. Their median is about 45 minutes, but some banks take
+only a small fraction of a minute. This makes money per robbery hour a useful
+starting rule, although it says nothing about the travel needed to connect the
+selected banks.
+
+The mean travel estimate in Table~\ref{tab:data} uses all distinct bank pairs
+at 30~km/h. The escape estimate averages the trip from every possible last
+bank to the helicopter. Using the rounded averages, a route of $m$ banks
+would take approximately $45.0m+10.4(m-1)+7.6$ minutes. The resulting
+26-bank estimate is a rough reference, not a simulated route or a limit on
+what an algorithm can achieve. VNS visits 254 banks on average because it
+selects banks with much shorter robbery times and connects them efficiently.
+The 17.3 seconds per bank for 5,000 visits would have to cover robbery,
+travel and escape combined.
+
+These sanity checks help us assess how realistic our dataset is and what is
+feasible under the stated constraints. The synthetic dataset limits our
+analysis to a comparison of algorithms on this instance, rather than general
+recommendations for a real setting.
+
+\section{Algorithms}
+\label{sec:algorithms}
+
+\subsection{Greedy construction}
+
+We implement three construction rules. \emph{Richest first} considers banks in
+decreasing order of $p_j$. \emph{Money per robbery hour} uses $p_j/t_j$. Each
+of these rules scans its ranking once and appends a bank when the resulting
+route, including escape, is feasible. The first rule favours large individual
+rewards while the second favours efficient robberies. Neither ranking uses
+location.
+
+The third rule recalculates the ranking after each addition. If the current
+last bank is $a$, its score for an unvisited bank $j$ is
+\begin{equation}
+ g(j\mid a)=\frac{p_j}{t_j+c(a,j)}.
+ \label{eq:greedy}
+\end{equation}
+For the first bank, the inbound travel term is zero. We append the
+highest-ranked feasible candidate and repeat until no further append is
+possible.
+
+\subsection{Local search with 2-opt and insertion}
+
+The construction determines both a bank set and an order. We improve it with
+2-opt and insertion \cite[pp.~10.1--10.4]{mpt-routing}. We first use 2-opt
+to improve the order. For every pair of
+positions $i<j$, we evaluate the reversal
+of $(r_i,\ldots,r_j)$ and apply the reversal with the largest time saving.
+Scans continue until no improving reversal remains. Because travel is
+symmetric, the edges inside the reversed segment keep the same total length.
+Only its boundary connections change. This symmetry follows from the
+straight-line distance and constant-speed assumptions. A road-based model
+could distinguish travel from $a$ to $b$ and from $b$ to $a$ because of traffic
+or one-way streets. In that case, reversing a segment could also change its
+internal travel time. A reversal beginning at the first bank
+has no incoming edge. A reversal ending at the last bank changes the escape
+edge. Reversing the whole route can also help because the start is free and
+the endpoint is fixed at the helicopter.
+
+A 2-opt improvement reduces travel time without changing the money collected.
+The time saved can then make room for another bank. We consider unvisited
+banks in decreasing order of money. For each candidate, we test every position
+in the route and find the one that adds the least total time, including the
+time to rob the bank. If this insertion fits within 24 hours, we accept it
+and resume 2-opt. Otherwise, we test the next bank in the ranking. Thus we
+insert the highest-paying bank that fits, at the position requiring the least
+additional time. For an interior insertion of $j$ between $a$ and $b$,
+the time change is
+\begin{equation}
+ \Delta\tau=t_j+c(a,j)+c(j,b)-c(a,b).
+ \label{eq:insertion}
+\end{equation}
+At the start of the route the formula is $t_j+c(j,r_1)$, while at the end it is
+$t_j+c(r_m,j)+c(j,h)-c(r_m,h)$. These formulas include the bank's time to rob
+as well as the changed travel edges.
+
+We alternate complete 2-opt searches and single insertions until no further
+insertion is feasible.
+
+\subsection{Variable Neighbourhood Search}
+
+VNS varies the neighbourhood used to explore candidate solutions
+\cite{caporossi2022}. Here it starts from the greedy route improved by 2-opt
+and insertion. Its neighbourhood size is the number of banks removed. The selected sizes are
+$K=(1,3,5)$. Each iteration consists of the following four steps.
+\begin{enumerate}
+ \item Remove $K_k$ randomly selected positions from the incumbent route,
+       preserving the order of the surviving banks.
+ \item Refill by appending feasible banks with the travel-aware greedy rule.
+       Multiply each candidate score by an independent uniform factor in
+       $[0.95,1.05]$ before ranking it.
+ \item Apply 2-opt and insertion to the rebuilt route.
+ \item Keep the candidate if it has more money, or equal money and less time.
+       On acceptance, restart with $k=1$. Otherwise, move to the next size,
+       cycling back after the largest size.
+\end{enumerate}
+Removed banks are eligible for
+selection again, so a removal does not force a permanent change in the bank
+set. The random score factors, drawn uniformly from $[0.95,1.05]$, prevent
+reconstruction from always following the same ranking. A slightly lower-scoring
+bank may lead to a better combination later in the route. These factors affect
+candidate selection only. Total money and feasibility are calculated from the
+original bank data.
+
+This procedure can reach routes that a single improving insertion cannot.
+Removing a bank releases time, after which reconstruction and local search may
+add a more profitable combination. VNS accepts the result of this sequence
+rather than requiring each intermediate route to improve the reward.
+
+\subsection{Simulated annealing}
+
+Annealing uses the same locally improved starting route. It chooses among
+insertion, deletion and replacement moves and rejects infeasible proposals.
+We define the cost as $C(R)=-P(R)$, so a positive change $\Delta C$ means
+losing money. A move with $\Delta C\leq0$ is accepted. A feasible move that
+loses money is accepted with probability
+\begin{equation}
+ \Pr(\text{accept})=\exp(-\Delta C/T).
+ \label{eq:acceptance}
+\end{equation}
+We first estimate a representative loss $L$ from 128 proposed moves sampled
+from the locally improved starting route. We exclude infeasible moves and
+take the median amount of money lost among the remaining moves that reduce
+reward. This gives $L=56{,}000$.
+
+The probabilities $q_0$ and $q_f$ specify how often a feasible loss of size $L$
+should be accepted at the start and end of the search, respectively.
+We tune the two probabilities while keeping
+$L$ fixed. The six tested pairs are
+\[
+ (q_0,q_f)\in\{(0.05,0.001),\ (0.10,0.001),\ (0.50,0.01),
+ (0.80,0.01),\ (0.50,0.10),\ (0.50,0.001)\}.
+\]
+These settings range from a conservative 5\% initial acceptance probability
+to a more exploratory 80\%, with different final probabilities controlling
+how selective the search becomes towards the end. These probabilities apply
+to a loss of 56,000\$, not to every losing move.
+
+For each candidate pair $(q_0,q_f)$, the initial and final temperatures are
+calculated as
+\begin{equation}
+ T_0=-\frac{L}{\log q_0},\qquad
+ T_f=-\frac{L}{\log q_f}.
+ \label{eq:calibration}
+\end{equation}
+These expressions follow by setting $q=\exp(-L/T)$ in the acceptance rule.
+They calibrate the temperature to the size of reward losses in this problem.
+The probabilities are chosen first, and the temperatures convert those
+choices into values usable in Equation~\eqref{eq:acceptance}. At either
+endpoint, a smaller loss has a higher acceptance probability than the chosen
+$q$, while a larger loss has a lower probability.
+
+Each candidate pair is evaluated through annealing runs. We select the pair
+with the highest mean reward, breaking ties by shorter mean route time, as
+described in Section~\ref{sec:protocol}.
+
+During the search, the temperature decreases geometrically according to
+\begin{equation}
+ T(s)=T_0\left(\frac{T_f}{T_0}\right)^{s/B},\qquad 0\leq s\leq B,
+ \label{eq:cooling}
+\end{equation}
+where $s$ is the elapsed improvement time and $B$ is the total improvement
+budget, both in seconds. The temperature decreases from $T_0$ to $T_f$ by
+the same proportion over equal time intervals. For any fixed loss, its
+acceptance probability therefore decreases as the search progresses.
+
+The algorithm retains the best feasible route encountered separately from the
+current route. Accepting a temporary loss therefore cannot reduce the returned
+score below the starting score.
+
+For insertion or replacement, we choose a random remaining bank as an anchor,
+rank unvisited banks using Equation~\eqref{eq:greedy} relative to that anchor,
+and sample among the best 64. We test every possible position for the chosen
+bank and insert it where it adds the least total time to the route. A
+replacement first removes a random bank. Deletion removes a
+randomly selected bank. These proposals favour a useful combination of reward,
+time to rob and proximity.
+
+\subsection{Computational cost}
+\label{sec:complexity}
+
+Let $n$ be the number of available banks and $m$ the largest route length
+during the search. Static
+rankings cost $O(n\log n)$, followed by an $O(n)$ scan. Travel-aware
+construction reranks up to $n$ candidates after each addition, giving
+approximately $O(mn\log n)$ work. A 2-opt scan costs $O(m^2)$. Several
+scans may be needed to reach a local optimum. One insertion scan costs
+$O(n\log n+nm)$, including the money ranking and all insertion positions.
+The alternating local search can also require several scans.
+
+A VNS iteration removes a few banks, reconstructs the route and repeats local
+search. Reconstruction costs at most $O(mn\log n)$. If the iteration performs
+$r$ 2-opt scans and $s$ insertion scans, its cost is
+\[
+ O\bigl(mn\log n+r m^2+s(n\log n+nm)\bigr).
+\]
+The numbers of scans depend on the improvements found. The total search cost
+is the sum of these costs over all VNS iterations.
+
+In guided simulated annealing, each iteration builds the unvisited-bank list
+in $O(n)$. An insertion or replacement ranks candidates in $O(n\log n)$ and
+checks the chosen bank's insertion positions in $O(m)$. Copying and evaluating
+the proposed route also cost $O(m)$. Thus an insertion or replacement
+iteration costs $O(n\log n+m)$, while a deletion iteration costs $O(n+m)$.
+For $I$ iterations, the worst-case search cost is $O\bigl(I(n\log n+m)\bigr)$,
+excluding the shared initialization. When temperature calibration is needed,
+its fixed sample of 128 proposals adds $O(n\log n+m)$ work without changing
+this bound.
+
+Annealing therefore makes a smaller change per iteration, while VNS performs
+reconstruction and repeated local searches. These costs support comparing
+solution quality under the same time budget rather than the same iteration
+count. They do not establish which method gives the better route. The
+experimental results in Section~\ref{sec:results} provide that comparison.
+
+Annealing itself uses $O(n+m)$ working memory. The shared initialization and
+VNS require $O(n+m^2)$ because 2-opt stores distances between banks currently
+in the route. Bank attributes use arrays of length $n$. We do not allocate an
+$n\times n$ distance matrix.
+
+\section{Experimental method}
+\label{sec:experiments}
+
+\subsection{Protocol and parameter selection}
+\label{sec:protocol}
+
+Every run uses the same dataset and the constraints in
+Section~\ref{sec:problem}. The five deterministic methods are each run once.
+Both metaheuristics start from the same 245-bank local-search route, whose
+reward is 14,640,100. The final comparison uses three runs per metaheuristic
+with ten seconds of improvement per run, giving eleven saved comparison
+routes in total.
+
+Parameters are selected before the comparison. Six settings per metaheuristic
+are tested with three runs per setting and three seconds per run. VNS
+settings vary the removal sizes and reconstruction randomness. For annealing,
+we vary the initial and final acceptance probabilities $q_0$ and $q_f$.
+Before each tuning run, we convert them into temperatures $T_0$ and $T_f$
+using Equation~\eqref{eq:calibration} and the same loss estimate $L$.
+Settings are ranked by mean reward,
+then mean route time. If two settings have both the same mean reward and the
+same mean route time, we retain whichever appears first in the predefined
+list of tested settings.
+
+VNS selects removal sizes $(1,3,5)$ and 5\% score jitter. For annealing, initial
+acceptance probabilities 0.05 and 0.10 tie on mean reward. The route-time
+tie-break selects 0.05. The selected final probability is 0.001.
+We convert the selected probabilities into temperatures using
+Equation~\eqref{eq:calibration}.
+
+For VNS and annealing, we use the same starting route and give each method
+ten seconds to improve it. Their iterations involve different amounts of work,
+so equal iteration counts would not ensure equal computation time. We
+therefore compare the rewards obtained within the same time limit.
+
+\subsection{Measurements and implementation checks}
+
+We record reward, bank count, robbery time, interbank travel, escape time and
+validity for each returned route. We report the mean, best reward
+and standard deviation with divisor $N$ for the observed runs.
+Reported algorithm runtime includes construction of the shared starting route,
+which takes about 1.61 seconds, and the improvement search.
+
+Every saved comparison route is checked with the \texttt{check\_solution}
+function. Identifiers for banks must be integers and unique.
+For nonempty routes, the internal evaluator follows the checker's subtraction
+order and strict time boundary.
+
+\section{Results and discussion}
+\label{sec:results}
+
+\subsection{Construction and local search}
+
+Table~\ref{tab:construction} shows the five deterministic results. Richest
+first collects 2,911,300 from 29 banks. Dividing by robbery time improves the
+score to 6,428,300 and visits 131 banks, but the route uses 20.879 hours for
+interbank travel and only 3.109 hours for robberies. High robbery efficiency
+alone is therefore a poor guide to route efficiency on this instance.
+
+\input{results/report/construction_table.tex}
+
+Travel-aware greedy collects 14,222,100. Its use of location more than doubles
+the money obtained by the robbery-efficiency ranking. This is the largest
+improvement between consecutive construction rules in the comparison.
+
+Applying 2-opt keeps the same 238 banks and reward, while reducing total time
+from 23.992 to 20.950 hours. The saving is 3.043 hours. Insertion then adds
+seven banks, and alternating it with 2-opt gives a 245-bank route worth
+14,640,100. The additional reward is about 2.9\% above the travel-aware
+construction. Reordering reduces travel, and insertion uses the released time
+to collect more money.
+
+\subsection{Metaheuristic comparison}
+
+Table~\ref{tab:comparison} reports the final comparison. VNS collects
+14,742,600 on average, a 0.70\% improvement over the 14,640,100 starting
+route. Its best reward is 14,872,400. Annealing collects 15,066,633 on average
+and reaches 15,090,800 at best. Its mean improvement over the starting route
+is 2.91\%, with a best improvement of 3.08\%.
+
+\input{results/report/comparison_table.tex}
+
+Annealing has the higher mean and best reward under the tested budget.
+Its observed standard deviation is 19,211, compared with 92,629 for VNS.
+With only three runs, these values describe the observed variation and do not
+establish that one method will be more consistent over a larger seed sample.
+
+The mean number of banks visited, rounded to the nearest whole bank, is 254
+for VNS and 244 for annealing. The latter collects more money with fewer
+banks, so increasing route size alone is not
+a sufficient improvement criterion. Selection must also account for the
+reward and time contribution of each bank.
+
+\input{results/report/time_table.tex}
+
+The mean time composition in Table~\ref{tab:times} shows that both searches
+use almost all the available time. Annealing spends about 19.969 hours on
+robberies and 4.006 hours travelling between banks. VNS spends 19.897 hours
+on robberies and 4.092 hours travelling between banks.
+
+\subsection{Annealing move acceptance}
+
+Table~\ref{tab:moves} records the moves proposed during the three annealing
+runs. Only 332 of 8,494 insertion proposals are feasible, about 3.9\%, so
+insertion remains difficult near the time limit. Replacement is feasible in
+about 22.2\% of proposals. Deletion always releases time for these routes,
+although most deletions are rejected because they lose reward.
+
+\input{results/report/move_table.tex}
+
+Across the three runs, the algorithm accepts 618 reward-decreasing moves.
+These moves allow it to change the current bank selection while the best
+feasible route is retained separately. All feasible insertions are accepted
+because they add nonnegative reward. The counts show that the search makes
+both additions and exchanges, but do not measure the individual effect of
+candidate ranking, insertion position or temperature calibration.
+
+\subsection{Best route and an upper bound}
+\label{sec:best-route}
+
+The best observed route comes from annealing. It visits 242 banks and
+collects 15,090,800 in 23.998567 hours. Robberies take 19.984584 hours,
+interbank travel 4.001564 hours, and the final escape 0.012419 hours. The
+remaining time is approximately 5.16 seconds. Figure~\ref{fig:route} shows
+the selected route and its escape leg. Inbound travel to the first bank is
+free under the problem's rules.
+
+\begin{figure}[H]
+ \centering
+ \includegraphics[width=0.62\textwidth]{results/report/best_route.pdf}
+ \caption{Best observed route, found by simulated annealing. Grey points show
+ all available banks, and the blue line joins the 242 selected banks in visit
+ order. The dashed segment is the final escape to the helicopter.}
+ \label{fig:route}
+\end{figure}
+
+\begin{samepage}
+To assess solution quality beyond the comparison between algorithms, we
+calculate an upper bound by dropping all travel and allowing fractions of
+banks. This relaxation is made considering the decision variables of the robbers
+that could be decided differently, namely the travel speed and the ability
+to rob partially a bank if it allows to rob more money in the 24-hour course.
+
+Let $N$ be the set of banks, $p_j$ the money in bank $j$, and $t_j$ its
+robbery duration in hours. The variable $z_j$ is the fraction of bank $j$
+robbed. A value of zero means skipping it, and one means robbing it completely. The
+maximum reward under these simplified assumptions is
+\begin{equation}
+ U=\max\left\{\sum_{j\in N}p_jz_j:
+       \sum_{j\in N}t_jz_j\leq24,\quad 0\leq z_j\leq1\right\}.
+ \label{eq:bound}
+\end{equation}
+\end{samepage}
+The bounds $0\leq z_j\leq1$ allow partial robberies but prevent collecting
+more than a bank contains.
+
+\begin{samepage}
+On this dataset, $U\simeq17{,}159{,}104$. The best observed reward is about
+87.9\% of this upper bound and therefore at least approximately 87.9\% of
+the optimal reward for the original problem. The bound is optimistic because
+it ignores travel and permits fractional robberies. The actual optimality gap
+may be smaller. A tighter relaxation could retain travel time at a hypothetical
+maximum speed of 180~km/h, although even that speed may be unrealistic in a
+dense urban area. The present bound gives a rough indication of the potential
+reward remaining if we optimise further, but it does not establish how much
+can be obtained by a feasible route.
+\par\end{samepage}
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+To summarize the methods tested, travel-aware selection gives the largest
+gain among the greedy rules,
+collecting 14,222,100 compared with 6,428,300 for money per robbery hour.
+Reordering with 2-opt saves 3.043 hours without changing the selected banks.
+Insertion then adds seven banks, raising the reward to 14,640,100, about
+2.9\% above travel-aware construction. These results show the benefit of
+considering both bank selection and visit order.
+
+From this common starting route, VNS obtains a mean reward of 14,742,600 and
+a best reward of 14,872,400. Annealing obtains a mean reward of 15,066,633
+and a best reward of 15,090,800. Annealing's mean is about 2.20\% higher. Annealing also has a smaller observed
+standard deviation of 19,211, compared with 92,629 for VNS. Annealing
+produces the better observed reward within the time allowance given to both
+methods in Section~\ref{sec:experiments}.
+
+Concerning the metaheuristic methods complexities, they differ in the work
+done per iteration. Guided annealing insertion
+and replacement proposals cost $O(n\log n+m)$, while VNS rebuilds a route
+and repeats local searches with $O(m^2)$ 2-opt scans and
+$O(n\log n+nm)$ insertion scans. Annealing makes smaller changes without
+repeating the full local search at every step. These costs explain why equal
+iteration counts would not provide an equal-time comparison, but do not
+predict which method would perform better over longer runs.
+
+In conclusion, we prefer guided annealing for this dataset and the tested
+budget.
+Its best route visits 242 banks and reaches 87.9\% of the fractional upper
+bound, although the exact optimality gap remains unknown. The higher mean and
+best reward, together with less observed variation at the same time budget,
+support this choice. Three runs from one starting route are insufficient to
+establish a general ranking of VNS and annealing. Since VNS spends more work
+on each reconstruction and local search, the ten-second allowance may be too
+short to assess its performance over longer searches on this large instance.
+We would need longer runs to determine whether VNS catches up with or
+outperforms annealing.
+
+\section{Limitations and further work}
+\label{sec:limitations}
+
+Our approach for this problem highlighted the following limitations. Firstly,
+the comparison uses one dataset, three seeds per metaheuristic and a ten-second
+improvement budget. It supports a comparison under those conditions, but not
+a general ranking across instances or longer runs. Repeating the
+comparison with more seeds and several equal time budgets, and plotting reward
+against elapsed time, would show how quickly each method improves and whether
+their relative performance changes during longer searches.
+
+Secondly, both metaheuristics start from the same deterministic 245-bank route,
+constructed by travel-aware greedy selection followed by 2-opt and insertion.
+This gives them the same initial conditions, but the starting bank selection
+and visit order affect travel time and which changes are feasible. Within ten
+seconds, either method may have limited opportunity to reach routes with very
+different bank selections. Changing the random seed varies the improvement
+search but leaves the starting route unchanged. To assess this dependence,
+we would need to repeat the comparison from several initial routes, giving
+both methods the same starting route in each comparison. This would test
+whether annealing's observed advantage holds across different initial bank
+selections and visit orders.
+
+Lastly, parameter selection also uses only three seeds and short runs. Settings that
+improve quickly during tuning may be less effective over longer searches.
+The annealing proposals combine candidate ranking, least-time insertion and
+feasible-loss calibration. A controlled experiment varying one component at
+a time would be needed to measure their separate contributions.
+
+\begin{thebibliography}{9}
+ \bibitem{caporossi2022}
+ G.~Caporossi.
+ \emph{Algorithmes pour l'optimisation et l'exploitation de donn\'ees}.
+ Course notes, November 18, 2022.
+
+ \bibitem{mpt-routing}
+ R.~Ouellet.
+ \emph{M\'ethodes de planification en transport: Chapter 10, Le probl\`eme du
+ voyageur de commerce --- Solutions}.
+ HEC Montr\'eal, online teaching materials, pp.~10.1--10.4.
+ \url{https://tintin.hec.ca/pages/roch.ouellet/manuels/MPT/Sol-exercices/Chap10-Soln.pdf}.
+\end{thebibliography}
+
+\end{document}

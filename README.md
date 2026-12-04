@@ -1,4 +1,4 @@
-# Bank route optimisation
+# Heuristics route optimisation
 
 Choose banks and their visit order to maximise money within 24 hours, including
 escape to the helicopter at `(0, 0)`. Travel uses Euclidean distance at 30 km/h.
